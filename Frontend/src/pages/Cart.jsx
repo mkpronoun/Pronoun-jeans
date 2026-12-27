@@ -13,6 +13,7 @@ import ResponsiveImage from '../components/shared/ResponsiveImage';
 import { useCartStore } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
 import Seo from '../components/seo/Seo';
+import { trackOrderPlaced } from '../utils/analytics';
 
 const UPI_ID        = 'pronoun@kotak';
 const BUSINESS_NAME = 'Pronoun Jeans';
@@ -906,6 +907,7 @@ const Cart = () => {
       if (proofType === 'screenshot' && screenshotFile) formData.append('payment_screenshot', screenshotFile);
       if (impersonatedBuyer) formData.append('buyer_id', impersonatedBuyer.id);
       const res = await api.post('orders/upi/checkout/', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+      trackOrderPlaced(res.data.order_id, 'upi');
       setItems([]); setCouponData(null); setUtrNumber(''); setScreenshotFile(null);
       fetchCart(); setSuccess(true);
       setSuccessMsg(res.data.message || `Order #${res.data.order_id} placed successfully!`);
@@ -934,6 +936,7 @@ const Cart = () => {
       handler: async (response) => {
         try {
           await api.post('orders/razorpay/verify/', { razorpay_order_id: response.razorpay_order_id, razorpay_payment_id: response.razorpay_payment_id, razorpay_signature: response.razorpay_signature });
+          trackOrderPlaced(orderData.order_id || response.razorpay_order_id, 'razorpay');
           setItems([]); setCouponData(null); fetchCart(); setSuccess(true); setSuccessMsg('Payment successful! Order confirmed.');
           setTimeout(() => navigate('/history'), 2400);
         } catch (err) { showToast(err.response?.data?.error || 'Verification failed.', 'error'); }

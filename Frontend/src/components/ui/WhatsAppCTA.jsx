@@ -1,6 +1,7 @@
 import React from 'react';
 import { BUSINESS, waHref, WHATSAPP_ENQUIRY } from '../../content/seoContent';
 import { useEnquiryStore } from '../../store/useEnquiryStore';
+import { trackWhatsAppClick } from '../../utils/analytics';
 import WhatsAppIcon from './WhatsAppIcon';
 
 // Floating on every page. On a product page it carries that product into the
@@ -25,6 +26,7 @@ const WhatsAppCTA = () => {
       rel="noopener noreferrer"
       aria-label={label}
       title={label}
+      onClick={() => trackWhatsAppClick({ source: 'floating_button', productName: subject?.label || '' })}
       className="fixed bottom-6 right-6 z-[60] flex items-center justify-center w-14 h-14 rounded-full shadow-lg hover:shadow-xl hover:-translate-y-1 transition-all duration-200 text-white"
       style={{ backgroundColor: '#25D366' }}
     >

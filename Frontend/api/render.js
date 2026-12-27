@@ -632,8 +632,8 @@ export default async function handler(req, res) {
     body: result.body,
     data: result.data,
   });
-  // Ten minutes fresh at the edge, then served stale while it refreshes —
-  // crawlers and visitors never wait on a cold API.
-  res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=600, stale-while-revalidate=86400');
+  // One hour fresh at the edge, then served stale while it refreshes —
+  // crawlers and visitors avoid waiting on a cold Render instance or 429.
+  res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400');
   return res.status(200).send(html);
 }

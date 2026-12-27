@@ -11,6 +11,7 @@ import {
 import { SITE_URL } from '../config/site';
 import { ASSUMPTIONS } from '../content/assumptions';
 import { mobileFieldError, normaliseIndianMobile } from '../utils/indianMobile';
+import { trackContactSubmit, trackWhatsAppClick } from '../utils/analytics';
 
 const Contact = () => {
   const [form, setForm] = useState({
@@ -37,6 +38,7 @@ const Contact = () => {
     if (error) return;
     // The ten-digit form, which is what any future endpoint should store.
     setForm((p) => ({ ...p, mobile: normaliseIndianMobile(p.mobile) }));
+    trackContactSubmit();
     setSubmitted(true);
   };
 
@@ -89,7 +91,13 @@ const Contact = () => {
                   <a href={telHref(BUSINESS.phone)} className="text-gray-500 dark:text-zinc-400 hover:text-accent text-sm mt-0.5 block transition-colors">
                     {formatPhone(BUSINESS.phone)}
                   </a>
-                  <a href={waHref(BUSINESS.whatsapp, WHATSAPP_ENQUIRY)} target="_blank" rel="noopener noreferrer" className="text-gray-500 dark:text-zinc-400 hover:text-accent text-sm mt-0.5 block transition-colors">
+                  <a
+                    href={waHref(BUSINESS.whatsapp, WHATSAPP_ENQUIRY)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => trackWhatsAppClick({ source: 'contact_page' })}
+                    className="text-gray-500 dark:text-zinc-400 hover:text-accent text-sm mt-0.5 block transition-colors"
+                  >
                     WhatsApp: {formatPhone(BUSINESS.whatsapp)}
                   </a>
                 </div>
@@ -218,6 +226,31 @@ const Contact = () => {
                 </form>
               )}
             </div>
+          </div>
+        </div>
+
+        {/* Free Google Maps embed driven by the same coordinates as JSON-LD */}
+        <div className="mt-10 bg-white dark:bg-zinc-900 rounded-2xl border border-gray-200 dark:border-white/5 overflow-hidden shadow-sm">
+          <iframe
+            title={`${BUSINESS.displayName} Location`}
+            src={`https://maps.google.com/maps?q=${BUSINESS.latitude},${BUSINESS.longitude}&z=16&output=embed`}
+            className="w-full h-72 border-0"
+            loading="lazy"
+            referrerPolicy="no-referrer-when-downgrade"
+            allowFullScreen
+          />
+          <div className="px-6 py-3 flex items-center justify-between border-t border-gray-100 dark:border-white/5">
+            <span className="text-xs text-gray-500 dark:text-zinc-400">
+              {ADDRESS_LINES.join(', ')}
+            </span>
+            <a
+              href={BUSINESS.mapUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs font-bold text-accent hover:text-red-700 shrink-0 ml-4 transition-colors"
+            >
+              Open in Google Maps →
+            </a>
           </div>
         </div>
       </div>

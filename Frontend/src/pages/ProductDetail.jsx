@@ -22,6 +22,7 @@ import {
 } from '../content/seoContent';
 import { absoluteUrl } from '../config/site';
 import { usePrerenderReady } from '../hooks/usePrerenderReady';
+import { trackAddToCart, trackProductView, trackWhatsAppClick } from '../utils/analytics';
 
 const decodeHtml = (text) => {
   if (!text) return '';
@@ -234,7 +235,11 @@ const ProductDetail = () => {
 
   useEffect(() => {
     api.get(`products/catalog/${slug}/`)
-      .then(res => { setProduct(res.data); setMainImage(res.data.image); })
+      .then(res => {
+        setProduct(res.data);
+        setMainImage(res.data.image);
+        trackProductView(res.data);
+      })
       .catch(console.error)
       .finally(() => setLoading(false));
   }, [slug]);
@@ -385,6 +390,7 @@ const ProductDetail = () => {
     setSubmitting(true);
     try {
       await api.post('orders/cart/update/', { product_id: product.id, items: itemsToAdd, ...(impersonatedBuyer ? { buyer_id: impersonatedBuyer.id } : {}) });
+      trackAddToCart({ product, items: itemsToAdd });
       setQuantities({});
       setShowToast(true);
       fetchCart();
@@ -592,6 +598,7 @@ const ProductDetail = () => {
                     href={enquiryHref}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => trackWhatsAppClick({ source: 'product_page', productName: product.name, productId: product.id })}
                     className="flex items-center justify-center gap-2 w-full text-white font-bold px-5 py-2.5 rounded-xl text-sm transition-all hover:brightness-95 hover:shadow-md"
                     style={{ backgroundColor: '#25D366' }}
                   >

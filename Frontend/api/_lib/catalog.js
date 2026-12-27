@@ -14,7 +14,8 @@ export const API_URL = (/^https?:\/\//.test(configured)
   ? configured
   : 'https://pronoun-jeans.onrender.com/api/').replace(/\/?$/, '/');
 
-const TIMEOUT_MS = 8000;
+const TIMEOUT_MS = 11000;
+const RETRY_DELAY_MS = 400;
 
 /**
  * GET a public API path as JSON. Anonymous on purpose: the anonymous payload
@@ -22,7 +23,7 @@ const TIMEOUT_MS = 8000;
  * leak wholesale rates into public HTML. Returns null on 404; throws on any
  * other failure so the caller can fall back to the plain shell.
  */
-export async function apiGet(path) {
+export async function apiGet(path, { retries = 1 } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
@@ -30,6 +31,11 @@ export async function apiGet(path) {
       headers: { Accept: 'application/json' },
       signal: controller.signal,
     });
+    if (res.status === 429 && retries > 0) {
+      clearTimeout(timer);
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+      return apiGet(path, { retries: retries - 1 });
+    }
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`API ${path} → ${res.status}`);
     const data = await res.json();

@@ -5,6 +5,7 @@ import {
   BUSINESS, formatPhone, telHref, waHref, WHATSAPP_ENQUIRY,
   grievanceContact,
 } from '../../content/seoContent';
+import { trackWhatsAppClick } from '../../utils/analytics';
 
 const Footer = () => {
   const grievance = grievanceContact();
@@ -81,7 +82,13 @@ const Footer = () => {
               </a>
             </li>
             <li>
-              <a href={waHref(BUSINESS.whatsapp, WHATSAPP_ENQUIRY)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2.5 text-sm text-gray-500 dark:text-zinc-400 hover:text-accent transition-colors">
+              <a
+                href={waHref(BUSINESS.whatsapp, WHATSAPP_ENQUIRY)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => trackWhatsAppClick({ source: 'footer' })}
+                className="flex items-center gap-2.5 text-sm text-gray-500 dark:text-zinc-400 hover:text-accent transition-colors"
+              >
                 <MessageCircle className="w-4 h-4 text-accent shrink-0" />
                 WhatsApp {formatPhone(BUSINESS.whatsapp)}
               </a>
