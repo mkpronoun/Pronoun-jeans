@@ -5,6 +5,8 @@ import { useAuthStore } from './store/useAuthStore';
 import Navbar from './components/layout/Navbar';
 import Footer from './components/layout/Footer';
 import WhatsAppCTA from './components/ui/WhatsAppCTA';
+import AiAssistant from './components/ui/AiAssistant';
+import { initMetaPixel } from './utils/analytics';
 import AgentRoute from './components/auth/AgentRoute';
 import AdminRoute from './components/auth/AdminRoute';
 
@@ -56,6 +58,7 @@ const AdminAttributes      = lazy(() => import('./pages/admin/AdminAttributes'))
 const AdminMedia           = lazy(() => import('./pages/admin/AdminMedia'));
 const AdminUsers           = lazy(() => import('./pages/admin/AdminUsers'));
 const AdminHeroSlides      = lazy(() => import('./pages/admin/AdminHeroSlides'));
+const AdminSocialHub       = lazy(() => import('./pages/admin/AdminSocialHub'));
 const AdminOffers          = lazy(() => import('./pages/admin/AdminOffers'));
 const AdminOfferEditor     = lazy(() => import('./pages/admin/AdminOfferEditor'));
 const AdminOrders          = lazy(() => import('./pages/admin/AdminOrders'));
@@ -79,7 +82,10 @@ const ProtectedRoute = ({ children }) => {
 
 function App() {
   const initAuth = useAuthStore(s => s.initAuth);
-  useEffect(() => { initAuth(); }, []);
+  useEffect(() => {
+    initAuth();
+    initMetaPixel();
+  }, []);
 
   return (
     <BrowserRouter>
@@ -127,6 +133,7 @@ function App() {
           <Route path="carts"           element={<AdminCarts />} />
           <Route path="coupons"         element={<AdminCoupons />} />
           <Route path="hero-slides"     element={<AdminHeroSlides />} />
+          <Route path="social"          element={<AdminSocialHub />} />
           <Route path="offers"          element={<AdminOffers />} />
           <Route path="offers/new"      element={<AdminOfferEditor />} />
           <Route path="offers/:id"      element={<AdminOfferEditor />} />
@@ -168,6 +175,7 @@ function App() {
               </Routes>
             </main>
             <Footer />
+            <AiAssistant />
             <WhatsAppCTA />
           </div>
         } />

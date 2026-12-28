@@ -48,6 +48,46 @@ const TRUST_BADGES = [
 ];
 
 const SLIDE_INTERVAL = 4500;
+const MAX_AUTO_PRODUCT_SLIDES = 4;
+
+/**
+ * Turns the newest active catalogue products into hero slides so any design
+ * published in Admin goes live on the homepage slider automatically without
+ * waiting for someone to manually build a banner. Curated slides stay first
+ * (preserving LCP and any seasonal offer art), and duplicates by link or image
+ * are skipped.
+ */
+function buildAutoProductSlides(curatedSlides, products) {
+  const existingLinks = new Set(
+    (curatedSlides || []).map((s) => String(s?.link || '').trim().replace(/\/+$/, '')).filter(Boolean),
+  );
+  const existingImages = new Set(
+    (curatedSlides || []).map((s) => String(s?.image || '').trim()).filter(Boolean),
+  );
+
+  return (Array.isArray(products) ? products : [])
+    .filter((p) => p && p.is_active !== false && p.image && p.slug)
+    .sort((a, b) => {
+      const da = Date.parse(a.created_at || '') || 0;
+      const db = Date.parse(b.created_at || '') || 0;
+      if (db !== da) return db - da;
+      return (Number(b.id) || 0) - (Number(a.id) || 0);
+    })
+    .filter((p) => {
+      const link = `/product/${p.slug}`;
+      return !existingLinks.has(link) && !existingImages.has(String(p.image).trim());
+    })
+    .slice(0, MAX_AUTO_PRODUCT_SLIDES)
+    .map((p) => ({
+      id: `auto-${p.id}`,
+      image: p.image,
+      caption: 'New Arrival',
+      cta_label: p.name,
+      link: `/product/${p.slug}`,
+      link_is_external: false,
+      is_auto: true,
+    }));
+}
 
 /**
  * A slide's destination, rendered as the right kind of link.
@@ -68,6 +108,12 @@ const HeroSlideshow = ({ slides, paused = false }) => {
   const [current, setCurrent] = useState(0);
   const [fading, setFading]   = useState(false);
   const timerRef              = useRef(null);
+
+  useEffect(() => {
+    if (current >= slides.length && slides.length > 0) {
+      setCurrent(0);
+    }
+  }, [current, slides.length]);
 
   const goTo = (idx) => {
     if (fading || idx === current) return;
@@ -115,7 +161,7 @@ const HeroSlideshow = ({ slides, paused = false }) => {
     );
   }
 
-  const slide = slides[current];
+  const slide = slides[current] || slides[0];
 
   return (
     <>
@@ -155,12 +201,14 @@ const HeroSlideshow = ({ slides, paused = false }) => {
         <>
           <button
             onClick={prev}
+            aria-label="Previous slide"
             className="absolute left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/10 hover:bg-white/25 backdrop-blur-sm border border-white/20 flex items-center justify-center transition-all"
           >
             <ChevronLeft className="w-5 h-5 text-white" />
           </button>
           <button
             onClick={next}
+            aria-label="Next slide"
             className="absolute right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/10 hover:bg-white/25 backdrop-blur-sm border border-white/20 flex items-center justify-center transition-all"
           >
             <ChevronRight className="w-5 h-5 text-white" />
@@ -171,8 +219,9 @@ const HeroSlideshow = ({ slides, paused = false }) => {
       {/* Dot indicators */}
       {slides.length > 1 && (
         <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
-          {slides.map((_, idx) => (
-            <button key={idx} onClick={() => goTo(idx)}
+          {slides.map((s, idx) => (
+            <button key={s.id || idx} onClick={() => goTo(idx)}
+              aria-label={`Go to slide ${idx + 1}`}
               className={`rounded-full transition-all duration-300 ${idx === current ? 'w-6 h-2 bg-white' : 'w-2 h-2 bg-white/40 hover:bg-white/70'}`}
             />
           ))}
@@ -189,7 +238,7 @@ const HeroSlideshow = ({ slides, paused = false }) => {
         // bottom-24, not bottom-6: the WhatsApp button is fixed at bottom-6
         // right-6 and sits above everything here, so the chip would have been
         // half under it at every width.
-        <div className="absolute bottom-24 right-4 sm:right-6 z-20">
+        <div className="absolute bottom-24 left-4 right-24 sm:left-auto sm:right-24 z-20 flex sm:block">
           <SlideLink slide={slide}
             className="group flex items-center gap-3 bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 rounded-xl pl-4 pr-3 py-2.5 transition-colors max-w-[260px]">
             <span className="min-w-0">
@@ -211,7 +260,7 @@ const HeroSlideshow = ({ slides, paused = false }) => {
         // Same height as the chip above, for the same reason, and so the two
         // do not jump as the carousel moves between a linked slide and a
         // plain one.
-        <div className="absolute bottom-24 right-6 z-20 hidden sm:block">
+        <div className="absolute bottom-24 right-6 sm:right-24 z-20 hidden sm:block">
           <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-xl px-4 py-2 max-w-[220px]">
             <p className="text-white text-sm font-semibold truncate">{slide.caption}</p>
           </div>
@@ -228,6 +277,7 @@ const Home = () => {
   // fetches below still run and overwrite this with whatever is current.
   const [categories, setCategories]     = useState(BOOTSTRAP?.categories ?? []);
   const [slides, setSlides]             = useState(BOOTSTRAP?.slides ?? []);
+  const [recentProducts, setRecentProducts] = useState([]);
   const [slidesLoaded, setSlidesLoaded] = useState(Boolean(BOOTSTRAP));
   // Hovering or tabbing into the hero holds the carousel where it is — see
   // HeroSlideshow. Kept here because the handlers belong on the section, which
@@ -243,11 +293,23 @@ const Home = () => {
   }, []);
 
   useEffect(() => {
+    api.get('products/catalog/?page_size=24')
+      .then(res => {
+        const list = Array.isArray(res.data) ? res.data : (res.data?.results || []);
+        setRecentProducts(list);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     api.get('products/categories/')
       .then(res => setCategories((res.data.results || res.data || []).slice(0, 6)))
       .catch(() => {})
       .finally(() => setCatsLoaded(true));
   }, []);
+
+  const autoProductSlides = buildAutoProductSlides(slides, recentProducts);
+  const mergedSlides = [...slides, ...autoProductSlides];
 
   // Both fetches feed visible markup, so the snapshot has to wait for both.
   usePrerenderReady(slidesLoaded && catsLoaded);
@@ -274,7 +336,7 @@ const Home = () => {
         onBlurCapture={() => setHeroPaused(false)}>
 
         {slidesLoaded
-          ? <HeroSlideshow slides={slides} paused={heroPaused} />
+          ? <HeroSlideshow slides={mergedSlides} paused={heroPaused} />
           : <div className="absolute inset-0 bg-zinc-900 animate-pulse" />
         }
 

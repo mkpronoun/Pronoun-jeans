@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard, Package, FolderTree, Ruler, Tags, Images, Users, LogOut,
-  ExternalLink, X, ShoppingBag, ShoppingCart, Ticket, Film, BadgePercent,
+  ExternalLink, X, ShoppingBag, ShoppingCart, Ticket, Film, BadgePercent, Share2,
 } from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
 import { getOrderStats } from '../../api/adminApi';
@@ -28,8 +28,9 @@ const NAV_GROUPS = [
     { to: '/admin/media',      icon: Images,     label: 'Media Library' },
   ]},
   { heading: 'Storefront', items: [
-    { to: '/admin/hero-slides', icon: Film,  label: 'Hero Slides' },
-    { to: '/admin/users',       icon: Users, label: 'Users' },
+    { to: '/admin/hero-slides', icon: Film,   label: 'Hero Slides' },
+    { to: '/admin/social',      icon: Share2, label: 'Social & AI Hub' },
+    { to: '/admin/users',       icon: Users,  label: 'Users' },
   ]},
 ];
 
