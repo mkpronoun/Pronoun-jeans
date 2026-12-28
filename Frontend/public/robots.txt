@@ -12,4 +12,55 @@ Disallow: /login
 Disallow: /reset-password/
 Disallow: /*?subcategory=
 
+# Explicitly welcome AI search and answer-engine crawlers on public pages
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /admin
+Disallow: /agent
+Disallow: /cart
+Disallow: /history
+Disallow: /dashboard
+Disallow: /login
+Disallow: /reset-password/
+
+User-agent: GPTBot
+Allow: /
+Disallow: /admin
+Disallow: /agent
+Disallow: /cart
+Disallow: /history
+Disallow: /dashboard
+Disallow: /login
+Disallow: /reset-password/
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /admin
+Disallow: /agent
+Disallow: /cart
+Disallow: /history
+Disallow: /dashboard
+Disallow: /login
+Disallow: /reset-password/
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /admin
+Disallow: /agent
+Disallow: /cart
+Disallow: /history
+Disallow: /dashboard
+Disallow: /login
+Disallow: /reset-password/
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /admin
+Disallow: /agent
+Disallow: /cart
+Disallow: /history
+Disallow: /dashboard
+Disallow: /login
+Disallow: /reset-password/
+
 Sitemap: https://www.pronounjeans.com/sitemap.xml

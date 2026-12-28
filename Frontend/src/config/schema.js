@@ -12,6 +12,7 @@ import { SITE_URL, SITE_NAME, absoluteUrl } from './site';
 import {
   contactLocalBusinessSchema as buildContactLocalBusinessSchema,
   productSchema as buildProductSchema,
+  websiteSchema as buildWebsiteSchema,
   organizationId, localBusinessId,
 } from '../content/schemaBuilders';
 
@@ -44,15 +45,7 @@ export function breadcrumbSchema(trail) {
  * Google would then try to use.
  */
 export function websiteSchema() {
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'WebSite',
-    '@id': `${SITE_URL}/#website`,
-    url: `${SITE_URL}/`,
-    name: SITE_NAME,
-    inLanguage: 'en-IN',
-    publisher: { '@id': ORGANIZATION_ID },
-  };
+  return buildWebsiteSchema(SITE_URL, SITE_NAME);
 }
 
 /** /catalog — the collection of category pages. */

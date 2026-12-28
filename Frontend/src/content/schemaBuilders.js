@@ -242,3 +242,21 @@ export function productSchema(siteUrl, brandName, product) {
   return schema;
 }
 
+/**
+ * Homepage WebSite node (shared by React & SSR).
+ * Intentionally omits SearchAction because filtering happens client-side
+ * without a linkable search URL.
+ */
+export function websiteSchema(siteUrl, siteName) {
+  const base = String(siteUrl).replace(/\/+$/, '');
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    '@id': `${base}/#website`,
+    url: `${base}/`,
+    name: siteName,
+    inLanguage: 'en-IN',
+    publisher: { '@id': organizationId(base) },
+  };
+}
+
