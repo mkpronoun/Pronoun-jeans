@@ -46,9 +46,17 @@ export function cldSrcSet(url, widths = SRCSET_WIDTHS) {
 //      the design number, MRP and size run. `c_pad,b_auto` letterboxes the
 //      whole card into the 1.91:1 frame against a background sampled from the
 //      image itself; `c_fill` would fill the frame but cut that text off.
+//   3. WhatsApp compatibility. `q_auto` causes Cloudinary to return
+//      `Cache-Control: private` with `Vary: Save-Data` and progressive JPEG
+//      encoding, and extensionless asset IDs lack `.jpg`. Using fixed `q_80`
+//      with a `.jpg` extension returns a `Cache-Control: public` baseline JPEG
+//      (~44 KB at 1200x630), matching what WhatsApp's preview fetcher expects.
 export function cldOgUrl(url) {
   if (!isCloudinaryUrl(url)) return null;
-  return url.replace('/upload/', '/upload/f_jpg,q_auto,w_1200,h_630,c_pad,b_auto/');
+  const transformed = url.replace('/upload/', '/upload/f_jpg,q_80,w_1200,h_630,c_pad,b_auto/');
+  const [base, query] = transformed.split('?');
+  const withExt = /\.[a-z0-9]{3,4}$/i.test(base) ? base : `${base}.jpg`;
+  return query ? `${withExt}?${query}` : withExt;
 }
 
 // ── Video ────────────────────────────────────────────────────────────────────
