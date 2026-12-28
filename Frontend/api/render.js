@@ -136,30 +136,30 @@ function headTags({ title, description, canonical, image, type = 'website', noin
   const img = esc(cldOgUrl(image) || DEFAULT_OG_IMAGE);
   return [
     `<title data-default-meta>${t}</title>`,
-    `<meta data-default-meta name="description" content="${d}" />`,
-    `<link data-default-meta rel="canonical" href="${u}" />`,
-    noindex && '<meta data-default-meta name="robots" content="noindex, nofollow" />',
-    `<meta data-default-meta property="og:type" content="${esc(type)}" />`,
-    `<meta data-default-meta property="og:site_name" content="${esc(BRAND)}" />`,
-    `<meta data-default-meta property="og:title" content="${t}" />`,
-    `<meta data-default-meta property="og:description" content="${d}" />`,
-    `<meta data-default-meta property="og:url" content="${u}" />`,
-    `<meta data-default-meta property="og:image" content="${img}" />`,
-    `<meta data-default-meta property="og:image:secure_url" content="${img}" />`,
-    '<meta data-default-meta property="og:image:type" content="image/jpeg" />',
+    `<meta name="description" content="${d}" data-default-meta />`,
+    `<link rel="canonical" href="${u}" data-default-meta />`,
+    noindex && '<meta name="robots" content="noindex, nofollow" data-default-meta />',
+    `<meta property="og:type" content="${esc(type)}" data-default-meta />`,
+    `<meta property="og:site_name" content="${esc(BRAND)}" data-default-meta />`,
+    `<meta property="og:title" content="${t}" data-default-meta />`,
+    `<meta property="og:description" content="${d}" data-default-meta />`,
+    `<meta property="og:url" content="${u}" data-default-meta />`,
+    `<meta property="og:image" content="${img}" data-default-meta />`,
+    `<meta property="og:image:secure_url" content="${img}" data-default-meta />`,
+    '<meta property="og:image:type" content="image/jpeg" data-default-meta />',
     // True by construction: every URL above is either the 1200x630 Cloudinary
     // derivative or og-default.jpg, which is generated at that same size.
-    '<meta data-default-meta property="og:image:width" content="1200" />',
-    '<meta data-default-meta property="og:image:height" content="630" />',
-    `<meta data-default-meta property="og:image:alt" content="${t}" />`,
-    '<meta data-default-meta property="og:locale" content="en_IN" />',
-    '<meta data-default-meta name="twitter:card" content="summary_large_image" />',
-    `<meta data-default-meta name="twitter:title" content="${t}" />`,
-    `<meta data-default-meta name="twitter:description" content="${d}" />`,
-    `<meta data-default-meta name="twitter:image" content="${img}" />`,
-    `<meta data-default-meta name="twitter:image:alt" content="${t}" />`,
+    '<meta property="og:image:width" content="1200" data-default-meta />',
+    '<meta property="og:image:height" content="630" data-default-meta />',
+    `<meta property="og:image:alt" content="${t}" data-default-meta />`,
+    '<meta property="og:locale" content="en_IN" data-default-meta />',
+    '<meta name="twitter:card" content="summary_large_image" data-default-meta />',
+    `<meta name="twitter:title" content="${t}" data-default-meta />`,
+    `<meta name="twitter:description" content="${d}" data-default-meta />`,
+    `<meta name="twitter:image" content="${img}" data-default-meta />`,
+    `<meta name="twitter:image:alt" content="${t}" data-default-meta />`,
     ...jsonLd.map((data) =>
-      `<script data-default-meta type="application/ld+json">${jsonForScript(data)}</script>`),
+      `<script type="application/ld+json" data-default-meta>${jsonForScript(data)}</script>`),
   ].filter(Boolean).join('\n    ');
 }
 
@@ -169,10 +169,15 @@ const DEFAULT_TAG = /<(title|meta|link)\b[^>]*\bdata-default-meta\b[^>]*>(?:[^<]
 // string `$$`, `$&`, `` $` `` and `$1` are special, so JSON-LD carrying
 // priceRange "$$" arrived as "$", and a product name holding `$&` would paste
 // the matched tag — or the whole document before it — into the page.
+// OG tags are placed right after the viewport meta (before scripts, favicons,
+// and inline JSON-LD) so lightweight link-preview parsers like WhatsApp see
+// og:image and og:description immediately instead of falling back to the icon.
 function assemble(shell, { head, body, data = '' }) {
-  return shell
-    .replace(DEFAULT_TAG, '')
-    .replace('</head>', () => `    ${head}\n  </head>`)
+  const cleaned = shell.replace(DEFAULT_TAG, '');
+  const withHead = /<meta[^>]+name="viewport"[^>]*>/i.test(cleaned)
+    ? cleaned.replace(/<meta[^>]+name="viewport"[^>]*>/i, (tag) => `${tag}\n    ${head}`)
+    : cleaned.replace('</head>', () => `    ${head}\n  </head>`);
+  return withHead
     .replace(/<div id="root">\s*<\/div>/, () => `<div id="root">${data}<div class="ssr">${body}</div></div>`);
 }
 
