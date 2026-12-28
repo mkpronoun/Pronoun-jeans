@@ -141,3 +141,104 @@ export function contactLocalBusinessSchema(siteUrl) {
     ...localBusinessSchema(siteUrl),
   };
 }
+
+/** Absolute, deduped, http(s)-only image list. */
+function imageList(...candidates) {
+  const seen = new Set();
+  return candidates
+    .flat()
+    .filter((url) => typeof url === 'string' && /^https?:\/\//.test(url))
+    .filter((url) => (seen.has(url) ? false : seen.add(url)))
+    .slice(0, 8);
+}
+
+/**
+ * VideoObject entries for a product's gallery videos.
+ * Only emitted when required fields (poster_url, created_at) are present.
+ */
+function productVideoSchema(product) {
+  return (product.library_media ?? [])
+    .filter((att) => att.media?.media_type === 'video')
+    .map((att) => att.media)
+    .filter((media) => media.poster_url && media.created_at)
+    .map((media) => {
+      const name = media.title || media.alt_text
+        || `${product.name} — product video`;
+      const video = {
+        '@type': 'VideoObject',
+        name,
+        description: media.alt_text || name,
+        thumbnailUrl: media.poster_url,
+        uploadDate: media.created_at,
+        contentUrl: media.url,
+      };
+      if (media.duration) video.duration = `PT${Math.round(media.duration)}S`;
+      return video;
+    });
+}
+
+/**
+ * /product/:slug — Product plus a single B2B Offer (shared by React & SSR).
+ *
+ * Intentionally omits price because wholesale rates are gated behind B2B login
+ * (anonymous API callers receive null for b2b_price/set_price). Emitting this
+ * server-side in api/render.js ensures crawlers immediately see brand, sku,
+ * images, description, availability, and MOQ even before React hydrates.
+ */
+export function productSchema(siteUrl, brandName, product) {
+  const base = String(siteUrl).replace(/\/+$/, '');
+  const productUrl = `${base}/product/${product.slug}`;
+  const variations = product.variations ?? [];
+  const inStock = variations.some(
+    (v) => v.is_available !== false && (v.stock_quantity ?? 0) > 0,
+  );
+
+  const images = imageList(
+    product.image,
+    (product.gallery_images ?? []).map((img) => img.image),
+    variations.map((v) => v.image),
+  );
+
+  const description = ([product.description, product.fabric_details]
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()) || (product.meta_description ?? '').trim();
+
+  const schema = {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    '@id': `${productUrl}#product`,
+    name: product.name,
+    url: productUrl,
+    brand: { '@type': 'Brand', name: brandName },
+    manufacturer: { '@id': organizationId(base) },
+    offers: {
+      '@type': 'Offer',
+      url: productUrl,
+      priceCurrency: 'INR',
+      availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+      businessFunction: 'http://purl.org/goodrelations/v1#Sell',
+      seller: { '@id': organizationId(base) },
+      eligibleQuantity: {
+        '@type': 'QuantitativeValue',
+        minValue: product.moq,
+        unitCode: 'C62',
+      },
+      eligibleCustomerType: 'http://purl.org/goodrelations/v1#Business',
+    },
+  };
+
+  if (description) schema.description = description;
+  if (images.length) schema.image = images;
+  if (product.category_name) schema.category = product.category_name;
+
+  const sku = variations.find((v) => v.sku)?.sku;
+  if (sku) schema.sku = sku;
+
+  const videos = productVideoSchema(product);
+  if (videos.length) schema.video = videos;
+
+  return schema;
+}
+

@@ -43,7 +43,7 @@ import { legalPage, contactValue, LEGAL_SLUGS } from '../src/content/legalConten
 // The LocalBusiness builder, shared with src/config/schema.js. This file used
 // to carry its own hand-copied contactSchema(), which is how the server HTML
 // came to publish different opening hours from the React page.
-import { contactLocalBusinessSchema } from '../src/content/schemaBuilders.js';
+import { contactLocalBusinessSchema, productSchema } from '../src/content/schemaBuilders.js';
 // The same 1200x630 Cloudinary derivative the React <Seo> builds. Shared, not
 // re-stated here: this head is the one a scraper actually reads, so it must
 // name the identical image the page claims once React has booted.
@@ -414,6 +414,7 @@ async function productPage(slug) {
       canonical: absoluteUrl(`/product/${product.slug}`),
       image: product.og_image || product.image,
       type: 'product',
+      jsonLd: [productSchema(SITE_URL, BRAND, product)],
     }),
     body: `
   ${crumbs(items)}

@@ -11,21 +11,12 @@
 import { SITE_URL, SITE_NAME, absoluteUrl } from './site';
 import {
   contactLocalBusinessSchema as buildContactLocalBusinessSchema,
+  productSchema as buildProductSchema,
   organizationId, localBusinessId,
 } from '../content/schemaBuilders';
 
 export const ORGANIZATION_ID = organizationId(SITE_URL);
 export const LOCAL_BUSINESS_ID = localBusinessId(SITE_URL);
-
-/** Absolute, deduped, http(s)-only image list. */
-function imageList(...candidates) {
-  const seen = new Set();
-  return candidates
-    .flat()
-    .filter((url) => typeof url === 'string' && /^https?:\/\//.test(url))
-    .filter((url) => (seen.has(url) ? false : seen.add(url)))
-    .slice(0, 8);
-}
 
 /**
  * BreadcrumbList. `trail` is [{ name, path }] from the site root inwards;
@@ -120,99 +111,7 @@ export function categoryItemListSchema({ name, slug, products = [] }) {
  * price — the deliberate trade for not publishing wholesale rates.
  */
 export function productSchema(product) {
-  const variations = product.variations ?? [];
-  // Matches what the product page will let a buyer order: a variant switched
-  // off by the admin is out of stock however many the count claims.
-  const inStock = variations.some(
-    v => v.is_available !== false && (v.stock_quantity ?? 0) > 0);
-
-  const images = imageList(
-    product.image,
-    (product.gallery_images ?? []).map((img) => img.image),
-    variations.map((v) => v.image),
-  );
-
-  // The real copy describes the garment; meta_description is written for a
-  // search snippet. Prefer the former, and fall back rather than emit nothing.
-  const description = ([product.description, product.fabric_details]
-    .filter(Boolean)
-    .join(' ')
-    .replace(/\s+/g, ' ')
-    .trim()) || (product.meta_description ?? '').trim();
-
-  const schema = {
-    '@context': 'https://schema.org',
-    '@type': 'Product',
-    '@id': `${absoluteUrl(`/product/${product.slug}`)}#product`,
-    name: product.name,
-    url: absoluteUrl(`/product/${product.slug}`),
-    brand: { '@type': 'Brand', name: SITE_NAME },
-    manufacturer: { '@id': ORGANIZATION_ID },
-    offers: {
-      '@type': 'Offer',
-      url: absoluteUrl(`/product/${product.slug}`),
-      priceCurrency: 'INR',
-      availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
-      businessFunction: 'http://purl.org/goodrelations/v1#Sell',
-      seller: { '@id': ORGANIZATION_ID },
-      // The MOQ, in pieces. C62 is the UN/CEFACT code for a countable unit,
-      // which is what schema.org expects here rather than the word "units".
-      eligibleQuantity: {
-        '@type': 'QuantitativeValue',
-        minValue: product.moq,
-        unitCode: 'C62',
-      },
-      eligibleCustomerType: 'http://purl.org/goodrelations/v1#Business',
-    },
-  };
-
-  if (description) schema.description = description;
-  if (images.length) schema.image = images;
-  if (product.category_name) schema.category = product.category_name;
-
-  // The API does not serialise Product.code, so the closest real identifier is
-  // the first variation's SKU — every variant SKU is built from the same
-  // product code prefix. Omitted rather than faked when there are no variants.
-  const sku = variations.find((v) => v.sku)?.sku;
-  if (sku) schema.sku = sku;
-
-  const videos = productVideoSchema(product);
-  if (videos.length) schema.video = videos;
-
-  return schema;
-}
-
-/**
- * VideoObject entries for a product's gallery videos.
- *
- * Google indexes these separately from the product itself — a garment clip can
- * surface in video search and carry a thumbnail into the product result, which
- * a photo gallery alone cannot earn. Every required property has to be real:
- * `name`, `description`, `thumbnailUrl` and `uploadDate` are all mandatory, so
- * a video missing any of them is dropped rather than published half-formed.
- */
-function productVideoSchema(product) {
-  return (product.library_media ?? [])
-    .filter((att) => att.media?.media_type === 'video')
-    .map((att) => att.media)
-    .filter((media) => media.poster_url && media.created_at)
-    .map((media) => {
-      const name = media.title || media.alt_text
-        || `${product.name} — product video`;
-      const video = {
-        '@type': 'VideoObject',
-        name,
-        description: media.alt_text || name,
-        thumbnailUrl: media.poster_url,
-        uploadDate: media.created_at,
-        contentUrl: media.url,
-      };
-      // ISO 8601 duration. Only emitted when we actually know the length —
-      // Cloudinary reports it on upload, but assets ingested another way may
-      // not have it, and a wrong duration is worse than an absent one.
-      if (media.duration) video.duration = `PT${Math.round(media.duration)}S`;
-      return video;
-    });
+  return buildProductSchema(SITE_URL, SITE_NAME, product);
 }
 
 /**
