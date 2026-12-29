@@ -80,6 +80,17 @@ export function organizationSchema(siteUrl) {
     address: postalAddress(),
     areaServed: { '@type': 'Country', name: BUSINESS.country },
     sameAs: SOCIAL_PROFILES,
+    // B2B wholesale: no change-of-mind / normal returns. Damaged or wrong
+    // goods are handled via exchange within 2 calendar days (unboxing video),
+    // spelled out at /refund-policy. Avoids falsely signalling free returns or
+    // full refunds to Google Search / Merchant Center crawlers.
+    hasMerchantReturnPolicy: {
+      '@type': 'MerchantReturnPolicy',
+      applicableCountry: BUSINESS.country,
+      returnPolicyCountry: BUSINESS.country,
+      returnPolicyCategory: 'https://schema.org/MerchantReturnNotPermitted',
+      merchantReturnLink: `${siteUrl}/refund-policy`,
+    },
     contactPoint: {
       '@type': 'ContactPoint',
       contactType: 'sales',
