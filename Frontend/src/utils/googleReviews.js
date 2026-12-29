@@ -1,8 +1,8 @@
-// Google Customer Reviews opt-in integration (Merchant Center 5859053349).
+// Google Customer Reviews opt-in integration (Merchant Center 5331182105).
 // Triggered only on the real buyer order confirmation state in Cart.jsx —
 // never sends placeholder order IDs or emails.
 
-export const MERCHANT_CENTER_ID = 5859053349;
+export const MERCHANT_CENTER_ID = 5331182105;
 
 /** Returns YYYY-MM-DD for N calendar days from today (default: 10 days). */
 export function estimatedDeliveryDate(daysFromNow = 10) {
