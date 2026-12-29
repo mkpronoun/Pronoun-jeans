@@ -62,8 +62,8 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
-    <!-- Google Customer Reviews / Top Quality Store Badge (Merchant Center 5331182105).
-         LEFT_BOTTOM keeps it clear of the bottom-right WhatsApp & AI buttons. -->
+    <!-- Google Top Quality Store Badge (Merchant Center 5331182105).
+         LEFT_BOTTOM keeps it clear of the bottom-right WhatsApp button. -->
     <script id="merchantWidgetScript" src="https://www.gstatic.com/shopping/merchant/merchantwidget.js" defer></script>
     <script>
       document.getElementById('merchantWidgetScript').addEventListener('load', function () {
@@ -71,7 +71,6 @@
           window.merchantwidget.start({
             merchant_id: 5331182105,
             position: 'LEFT_BOTTOM',
-            region: 'IN',
           });
         }
       });
