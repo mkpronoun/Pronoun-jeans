@@ -14,6 +14,7 @@ import { useCartStore } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
 import Seo from '../components/seo/Seo';
 import { trackOrderPlaced } from '../utils/analytics';
+import { renderGoogleReviewOptIn } from '../utils/googleReviews';
 
 const UPI_ID        = 'pronoun@kotak';
 const BUSINESS_NAME = 'Pronoun Jeans';
@@ -838,6 +839,7 @@ const Cart = () => {
   const navigate           = useNavigate();
   const fetchCart          = useCartStore((s) => s.fetchCart);
   const impersonatedBuyer  = useAuthStore((s) => s.impersonatedBuyer);
+  const authUser           = useAuthStore((s) => s.user);
 
   const [items, setItems]                       = useState([]);
   const [addresses, setAddresses]               = useState([]);
@@ -849,6 +851,8 @@ const Cart = () => {
   const [couponData, setCouponData]             = useState(null);
   const [success, setSuccess]                   = useState(false);
   const [successMsg, setSuccessMsg]             = useState('');
+  const [buyerEmail, setBuyerEmail]             = useState('');
+  const [reviewOptInShown, setReviewOptInShown] = useState(false);
   const [paymentPlan, setPaymentPlan]           = useState('full');
   const [proofType, setProofType]               = useState('utr');
   const [utrNumber, setUtrNumber]               = useState('');
@@ -867,12 +871,14 @@ const Cart = () => {
       api.get(cartUrl),
       api.get(addrUrl),
       api.get('orders/coupons/active/'),
-    ]).then(([cartRes, addrRes, couponRes]) => {
+      !impersonatedBuyer ? api.get('accounts/profile/').catch(() => ({ data: null })) : Promise.resolve({ data: null }),
+    ]).then(([cartRes, addrRes, couponRes, profileRes]) => {
       const cartItems = cartRes.data?.items ?? [];
       setItems(cartItems);
       const addrs = addrRes.data ?? [];
       setAddresses(addrs);
       setAvailableCoupons(couponRes.data?.results ?? couponRes.data ?? []);
+      if (profileRes?.data?.email) setBuyerEmail(profileRes.data.email);
       const defShip = addrs.find(a => a.is_default_shipping);
       const defBill = addrs.find(a => a.is_default_billing);
       if (defShip) setShippingId(defShip.id);
@@ -907,11 +913,20 @@ const Cart = () => {
       if (proofType === 'screenshot' && screenshotFile) formData.append('payment_screenshot', screenshotFile);
       if (impersonatedBuyer) formData.append('buyer_id', impersonatedBuyer.id);
       const res = await api.post('orders/upi/checkout/', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
-      trackOrderPlaced(res.data.order_id, 'upi');
+      const resolvedOrderId = res.data.order_id;
+      const resolvedEmail = res.data.email || buyerEmail || authUser?.email || '';
+      trackOrderPlaced(resolvedOrderId, 'upi');
       setItems([]); setCouponData(null); setUtrNumber(''); setScreenshotFile(null);
       fetchCart(); setSuccess(true);
-      setSuccessMsg(res.data.message || `Order #${res.data.order_id} placed successfully!`);
-      setTimeout(() => navigate('/history'), 3500);
+      setSuccessMsg(res.data.message || `Order #${resolvedOrderId} placed successfully!`);
+      const optInRendered = !impersonatedBuyer && renderGoogleReviewOptIn({
+        orderId: resolvedOrderId,
+        email: resolvedEmail,
+      });
+      setReviewOptInShown(Boolean(optInRendered));
+      if (!optInRendered) {
+        setTimeout(() => navigate('/history'), 3500);
+      }
     } catch (err) { showToast(err.response?.data?.error || 'Order failed. Please try again.', 'error'); }
     finally { setUpiConfirming(false); }
   };
@@ -936,9 +951,18 @@ const Cart = () => {
       handler: async (response) => {
         try {
           await api.post('orders/razorpay/verify/', { razorpay_order_id: response.razorpay_order_id, razorpay_payment_id: response.razorpay_payment_id, razorpay_signature: response.razorpay_signature });
-          trackOrderPlaced(orderData.order_id || response.razorpay_order_id, 'razorpay');
+          const resolvedOrderId = orderData.order_id || response.razorpay_order_id;
+          const resolvedEmail = orderData.email || buyerEmail || authUser?.email || '';
+          trackOrderPlaced(resolvedOrderId, 'razorpay');
           setItems([]); setCouponData(null); fetchCart(); setSuccess(true); setSuccessMsg('Payment successful! Order confirmed.');
-          setTimeout(() => navigate('/history'), 2400);
+          const optInRendered = !impersonatedBuyer && renderGoogleReviewOptIn({
+            orderId: resolvedOrderId,
+            email: resolvedEmail,
+          });
+          setReviewOptInShown(Boolean(optInRendered));
+          if (!optInRendered) {
+            setTimeout(() => navigate('/history'), 2400);
+          }
         } catch (err) { showToast(err.response?.data?.error || 'Verification failed.', 'error'); }
         finally { setRazorpayChecking(false); }
       },
@@ -974,8 +998,25 @@ const Cart = () => {
               <PackageCheck className="w-9 h-9 text-green-600" />
             </div>
             <p className="text-gray-900 dark:text-zinc-100 text-2xl font-bold text-center">{successMsg}</p>
-            <p className="text-gray-500 text-sm">Redirecting to your orders…</p>
-            <Loader className="animate-spin text-accent w-5 h-5 mt-1" />
+            {reviewOptInShown ? (
+              <>
+                <p className="text-gray-500 text-sm text-center max-w-md">
+                  Thank you for your order! You may see a short Google Customer Reviews invitation to rate your experience.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate('/history')}
+                  className="bg-accent hover:bg-red-700 text-white font-bold px-6 py-2.5 rounded-xl text-sm transition-colors"
+                >
+                  View My Orders
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="text-gray-500 text-sm">Redirecting to your orders…</p>
+                <Loader className="animate-spin text-accent w-5 h-5 mt-1" />
+              </>
+            )}
           </div>
         )}
         {!success && loading && <div className="flex items-center justify-center py-28"><Loader className="animate-spin text-accent w-9 h-9" /></div>}
