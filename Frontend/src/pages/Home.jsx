@@ -48,46 +48,6 @@ const TRUST_BADGES = [
 ];
 
 const SLIDE_INTERVAL = 4500;
-const MAX_AUTO_PRODUCT_SLIDES = 4;
-
-/**
- * Turns the newest active catalogue products into hero slides so any design
- * published in Admin goes live on the homepage slider automatically without
- * waiting for someone to manually build a banner. Curated slides stay first
- * (preserving LCP and any seasonal offer art), and duplicates by link or image
- * are skipped.
- */
-function buildAutoProductSlides(curatedSlides, products) {
-  const existingLinks = new Set(
-    (curatedSlides || []).map((s) => String(s?.link || '').trim().replace(/\/+$/, '')).filter(Boolean),
-  );
-  const existingImages = new Set(
-    (curatedSlides || []).map((s) => String(s?.image || '').trim()).filter(Boolean),
-  );
-
-  return (Array.isArray(products) ? products : [])
-    .filter((p) => p && p.is_active !== false && p.image && p.slug)
-    .sort((a, b) => {
-      const da = Date.parse(a.created_at || '') || 0;
-      const db = Date.parse(b.created_at || '') || 0;
-      if (db !== da) return db - da;
-      return (Number(b.id) || 0) - (Number(a.id) || 0);
-    })
-    .filter((p) => {
-      const link = `/product/${p.slug}`;
-      return !existingLinks.has(link) && !existingImages.has(String(p.image).trim());
-    })
-    .slice(0, MAX_AUTO_PRODUCT_SLIDES)
-    .map((p) => ({
-      id: `auto-${p.id}`,
-      image: p.image,
-      caption: 'New Arrival',
-      cta_label: p.name,
-      link: `/product/${p.slug}`,
-      link_is_external: false,
-      is_auto: true,
-    }));
-}
 
 /**
  * A slide's destination, rendered as the right kind of link.
@@ -277,7 +237,6 @@ const Home = () => {
   // fetches below still run and overwrite this with whatever is current.
   const [categories, setCategories]     = useState(BOOTSTRAP?.categories ?? []);
   const [slides, setSlides]             = useState(BOOTSTRAP?.slides ?? []);
-  const [recentProducts, setRecentProducts] = useState([]);
   const [slidesLoaded, setSlidesLoaded] = useState(Boolean(BOOTSTRAP));
   // Hovering or tabbing into the hero holds the carousel where it is — see
   // HeroSlideshow. Kept here because the handlers belong on the section, which
@@ -293,23 +252,11 @@ const Home = () => {
   }, []);
 
   useEffect(() => {
-    api.get('products/catalog/?page_size=24')
-      .then(res => {
-        const list = Array.isArray(res.data) ? res.data : (res.data?.results || []);
-        setRecentProducts(list);
-      })
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
     api.get('products/categories/')
       .then(res => setCategories((res.data.results || res.data || []).slice(0, 6)))
       .catch(() => {})
       .finally(() => setCatsLoaded(true));
   }, []);
-
-  const autoProductSlides = buildAutoProductSlides(slides, recentProducts);
-  const mergedSlides = [...slides, ...autoProductSlides];
 
   // Both fetches feed visible markup, so the snapshot has to wait for both.
   usePrerenderReady(slidesLoaded && catsLoaded);
@@ -336,7 +283,7 @@ const Home = () => {
         onBlurCapture={() => setHeroPaused(false)}>
 
         {slidesLoaded
-          ? <HeroSlideshow slides={mergedSlides} paused={heroPaused} />
+          ? <HeroSlideshow slides={slides} paused={heroPaused} />
           : <div className="absolute inset-0 bg-zinc-900 animate-pulse" />
         }
 
