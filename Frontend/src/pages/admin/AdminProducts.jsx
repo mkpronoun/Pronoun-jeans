@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Plus, Search, Loader, Package, ChevronLeft, ChevronRight, ImageOff, Pencil,
   ArrowUpDown, FolderTree, ToggleLeft, X, AlertCircle, ShoppingBag, Info,
+  RefreshCw, CheckCircle2,
 } from 'lucide-react';
-import { listCategories, listProducts, updateProduct } from '../../api/adminApi';
+import { listCategories, listProducts, syncProductToMerchant, updateProduct } from '../../api/adminApi';
 import StatusToggle from '../../components/admin/StatusToggle';
 
 /**
@@ -112,6 +113,9 @@ export default function AdminProducts() {
   const [page, setPage]     = useState(1);
   const [busyId, setBusy]   = useState(null);
   const [error, setError]   = useState('');
+  const [syncingAll, setSyncingAll] = useState(false);
+  const [syncSummary, setSyncSummary] = useState(null);
+  const syncCancelRef = useRef(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -157,6 +161,135 @@ export default function AdminProducts() {
     }
   };
 
+  // Sequential replacement for `python manage.py merchant_sync` (Render Free
+  // plans have no Shell or One-Off Jobs). Only refreshes active products where
+  // list_on_merchant is already ON, so it never accidentally withdraws items.
+  const handleRefreshAllGoogle = async () => {
+    if (syncingAll) return;
+    syncCancelRef.current = false;
+    setSyncingAll(true);
+    setError('');
+    setSyncSummary({ phase: 'loading', done: 0, total: 0, ok: 0, failed: 0, skipped: 0, errors: [] });
+
+    try {
+      const all = [];
+      let pageNum = 1;
+      // Cap at 50 pages as a safety guard against unexpected pagination loops
+      while (pageNum <= 50) {
+        if (syncCancelRef.current) {
+          setSyncSummary({
+            phase: 'done', done: 0, total: 0, ok: 0, failed: 0, skipped: 0, errors: [],
+            message: 'Refresh cancelled.',
+          });
+          return;
+        }
+        const res = await listProducts({ page: pageNum, is_active: 'true', ordering: '-created_at' });
+        const batch = res?.results || [];
+        all.push(...batch);
+        if (!res?.next || batch.length === 0) break;
+        pageNum += 1;
+      }
+
+      const targets = all.filter(p => p.list_on_merchant);
+      const skipped = all.length - targets.length;
+
+      if (targets.length === 0) {
+        setSyncSummary({
+          phase: 'done',
+          done: 0,
+          total: 0,
+          ok: 0,
+          failed: 0,
+          skipped,
+          errors: [],
+          message: 'No active products have “List on Google Merchant” turned ON yet.',
+        });
+        return;
+      }
+
+      let ok = 0;
+      let failed = 0;
+      const errors = [];
+      let abortedEarly = false;
+
+      setSyncSummary({ phase: 'running', done: 0, total: targets.length, ok: 0, failed: 0, skipped, errors: [] });
+
+      for (let i = 0; i < targets.length; i += 1) {
+        if (syncCancelRef.current) break;
+        const p = targets[i];
+        try {
+          const out = await syncProductToMerchant(p.id);
+          ok += 1;
+          if (out?.merchant_status) {
+            setData(d => ({
+              ...d,
+              results: d.results.map(r => (r.id === p.id ? { ...r, merchant_status: out.merchant_status } : r)),
+            }));
+          }
+        } catch (err) {
+          failed += 1;
+          const httpStatus = err?.response?.status;
+          const detail = err?.response?.data?.detail || err?.message || 'Sync failed.';
+          const ms = err?.response?.data?.merchant_status;
+          if (ms) {
+            setData(d => ({
+              ...d,
+              results: d.results.map(r => (r.id === p.id ? { ...r, merchant_status: ms } : r)),
+            }));
+          }
+          if (errors.length < 5) errors.push({ name: p.name, detail });
+
+          // Stop early on server-wide configuration / Merchant Center auth errors
+          // instead of firing the exact same failing request for every product.
+          if (httpStatus === 503 || /HTTP 401|not a user on Merchant Center|not registered with the merchant account|developer registration|not configured/i.test(detail)) {
+            abortedEarly = true;
+            setSyncSummary({
+              phase: 'done',
+              done: i + 1,
+              total: targets.length,
+              ok,
+              failed,
+              skipped,
+              errors,
+              message: 'Stopped early because Google Merchant Center rejected access or needs setup.',
+            });
+            break;
+          }
+        }
+
+        setSyncSummary({
+          phase: 'running',
+          done: i + 1,
+          total: targets.length,
+          ok,
+          failed,
+          skipped,
+          errors,
+        });
+      }
+
+      if (!abortedEarly) {
+        setSyncSummary({
+          phase: 'done',
+          done: ok + failed,
+          total: targets.length,
+          ok,
+          failed,
+          skipped,
+          errors,
+          message: syncCancelRef.current ? 'Refresh cancelled.' : '',
+        });
+      }
+
+      fetch();
+    } catch (err) {
+      setError(err?.response?.data?.detail || 'Could not load products for Google Merchant refresh.');
+      setSyncSummary(null);
+    } finally {
+      setSyncingAll(false);
+    }
+  };
+
   // Sort is excluded on purpose: reordering the list hides nothing, so
   // offering to "clear" it would imply results are being kept back.
   const filtered = Boolean(search || category || status);
@@ -179,11 +312,70 @@ export default function AdminProducts() {
               : `${data.count} product${data.count !== 1 ? 's' : ''}${filtered ? ' match' : ''}`}
           </p>
         </div>
-        <button onClick={() => navigate('/admin/products/new')}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-accent text-white text-sm font-bold hover:brightness-110 transition shadow-sm">
-          <Plus size={18} /> Upload New Product
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {syncingAll ? (
+            <button type="button" onClick={() => { syncCancelRef.current = true; }}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-gray-300 dark:border-white/15 bg-white dark:bg-zinc-900 text-gray-700 dark:text-zinc-200 text-sm font-bold hover:bg-gray-50 dark:hover:bg-white/5 transition">
+              <X size={16} /> Cancel Refresh
+            </button>
+          ) : (
+            <button type="button" onClick={handleRefreshAllGoogle}
+              title="Refresh and push all active products with List on Google Merchant turned ON"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-zinc-900 text-gray-800 dark:text-zinc-100 text-sm font-bold hover:border-accent/50 hover:text-accent transition shadow-sm">
+              <RefreshCw size={16} /> Refresh All on Google
+            </button>
+          )}
+          <button onClick={() => navigate('/admin/products/new')}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-accent text-white text-sm font-bold hover:brightness-110 transition shadow-sm">
+            <Plus size={18} /> Upload New Product
+          </button>
+        </div>
       </div>
+
+      {syncSummary && (
+        <div className={`mb-5 px-4 py-3.5 rounded-2xl border text-sm ${
+          syncSummary.failed > 0
+            ? 'border-red-200 dark:border-red-500/20 bg-red-50 dark:bg-red-500/10 text-red-800 dark:text-red-300'
+            : syncSummary.phase === 'done'
+              ? 'border-green-200 dark:border-green-500/20 bg-green-50 dark:bg-green-500/10 text-green-800 dark:text-green-300'
+              : 'border-blue-200 dark:border-blue-500/20 bg-blue-50 dark:bg-blue-500/10 text-blue-800 dark:text-blue-300'
+        }`}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1 min-w-0">
+              <p className="font-bold flex items-center gap-2">
+                {syncSummary.phase === 'done'
+                  ? (syncSummary.failed > 0 ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />)
+                  : <Loader size={16} className="animate-spin" />}
+                {syncSummary.phase === 'loading' && 'Checking active products flagged for Google Merchant…'}
+                {syncSummary.phase === 'running' && `Refreshing on Google Merchant: ${syncSummary.done} / ${syncSummary.total}…`}
+                {syncSummary.phase === 'done' && (
+                  syncSummary.total === 0
+                    ? (syncSummary.message || 'Nothing to refresh.')
+                    : `Google refresh finished — ${syncSummary.ok} listed, ${syncSummary.failed} failed${syncSummary.skipped ? `, ${syncSummary.skipped} skipped (toggle OFF)` : ''}.`
+                )}
+              </p>
+              {syncSummary.phase === 'done' && syncSummary.message && syncSummary.total > 0 && (
+                <p className="text-xs font-semibold opacity-90">{syncSummary.message}</p>
+              )}
+              {syncSummary.errors?.length > 0 && (
+                <ul className="mt-1.5 space-y-1 text-xs">
+                  {syncSummary.errors.map((e, idx) => (
+                    <li key={idx} className="break-words">
+                      <span className="font-bold">{e.name}:</span> {e.detail}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            {syncSummary.phase === 'done' && (
+              <button type="button" onClick={() => setSyncSummary(null)} aria-label="Dismiss refresh summary"
+                className="p-1 rounded-lg opacity-70 hover:opacity-100">
+                <X size={15} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Search, filters and sort on one line, wrapping to their own rows on a
           phone. Every one of them resets to page 1 — filtering while on page 3
