@@ -125,6 +125,7 @@ export default function AdminProductEditor() {
   // of `form`, so it never counts towards the unsaved-changes marker.
   const [merchantStatus, setMerchantStatus] = useState(null);
   const [merchantReadiness, setMerchantReadiness] = useState(null);
+  const merchantTouchedRef = useRef(false);
   // Which variant row the readiness panel asked for, so that row's edit
   // panel opens before the field inside it is scrolled to. Carries a
   // timestamp so clicking the same finding twice still counts as a request.
@@ -181,6 +182,7 @@ export default function AdminProductEditor() {
         setVariations(p.variations || []);
         setMerchantStatus(p.merchant_status || null);
         setMerchantReadiness(p.merchant_readiness || null);
+        merchantTouchedRef.current = false;
       })
       .catch(() => setError('Failed to load product.'))
       .finally(() => setLoad(false));
@@ -243,7 +245,20 @@ export default function AdminProductEditor() {
 
   const publish = (active) => {
     setSaving(true); setError('');
-    updateProduct(id, { ...basePayload(), is_active: active })
+    const autoListMerchant = (
+      active
+      && !form.is_active
+      && !form.list_on_merchant
+      && !merchantTouchedRef.current
+      && merchantStatus?.configured !== false
+      && merchantReadiness?.ready !== false
+    );
+    const payload = {
+      ...basePayload(),
+      is_active: active,
+      ...(autoListMerchant ? { list_on_merchant: true } : {}),
+    };
+    updateProduct(id, payload)
       .then(() => navigate('/admin/products'))
       .catch(err => setError(errMsg(err, 'Failed to update.')))
       .finally(() => setSaving(false));
@@ -625,12 +640,20 @@ export default function AdminProductEditor() {
                 productId={id}
                 isNew={isNew}
                 value={form.list_on_merchant}
-                onChange={v => set('list_on_merchant', v)}
+                onChange={v => {
+                  merchantTouchedRef.current = true;
+                  set('list_on_merchant', v);
+                }}
                 status={merchantStatus}
                 readiness={merchantReadiness}
                 onFix={goFix}
                 onStatusChange={setMerchantStatus}
               />
+              {!form.is_active && !form.list_on_merchant && merchantStatus?.configured !== false && (
+                <p className="mt-2 text-xs text-gray-500 dark:text-zinc-400">
+                  Clicking <span className="font-semibold text-gray-700 dark:text-zinc-200">Publish</span> automatically turns on Google Merchant sync (when ready) and adds this product to your live sitemap.xml for Search Console.
+                </p>
+              )}
               {!variations.length && (
                 <div className="flex items-start gap-2 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-amber-700 dark:text-amber-400 text-sm rounded-xl px-4 py-3 mt-5">
                   <AlertCircle size={16} className="mt-0.5 shrink-0" /> No variants yet — buyers won't be able to order. Add at least one in the previous step.

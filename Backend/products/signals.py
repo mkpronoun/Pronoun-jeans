@@ -200,3 +200,58 @@ def merchant_variation_changed(sender, instance, **kwargs):
         return
     if _touches_merchant(product):
         merchant.sync_async(product, reason=f'Variation {instance.pk} changed')
+
+
+def _sync_product_if_listed(product, reason):
+    if product is not None and _touches_merchant(product):
+        merchant.sync_async(product, reason=reason)
+
+
+@receiver(post_save, sender='products.ProductImage')
+@receiver(post_delete, sender='products.ProductImage')
+@receiver(post_save, sender='products.ProductColorImage')
+@receiver(post_delete, sender='products.ProductColorImage')
+def merchant_product_image_changed(sender, instance, **kwargs):
+    """Uploading/removing a gallery or shared colour photo refreshes Google."""
+    if not merchant.enabled():
+        return
+    try:
+        product = instance.product
+    except Exception:
+        return
+    _sync_product_if_listed(product, f'{sender.__name__} {instance.pk} changed')
+
+
+@receiver(post_save, sender='products.VariationImage')
+@receiver(post_delete, sender='products.VariationImage')
+def merchant_variation_image_changed(sender, instance, **kwargs):
+    """Uploading/removing a variant photo refreshes Google."""
+    if not merchant.enabled():
+        return
+    try:
+        product = instance.variation.product
+    except Exception:
+        return
+    _sync_product_if_listed(product, f'VariationImage {instance.pk} changed')
+
+
+@receiver(post_save, sender='medialib.MediaAttachment')
+@receiver(post_delete, sender='medialib.MediaAttachment')
+def merchant_media_attachment_changed(sender, instance, **kwargs):
+    """Attaching/removing/reordering a Media Library photo or video refreshes Google."""
+    if not merchant.enabled():
+        return
+    from products.models import Product, ProductVariation
+
+    product = None
+    if instance.attachable_type == 'product':
+        product = Product.objects.filter(pk=instance.attachable_id).first()
+    elif instance.attachable_type == 'variation':
+        variation = (
+            ProductVariation.objects
+            .select_related('product')
+            .filter(pk=instance.attachable_id)
+            .first()
+        )
+        product = variation.product if variation else None
+    _sync_product_if_listed(product, f'MediaAttachment {instance.pk} changed')
