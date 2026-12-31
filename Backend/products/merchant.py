@@ -226,6 +226,138 @@ def _image_url(field):
         return None
 
 
+_VIDEO_EXTENSIONS = ('.mp4', '.mov', '.avi', '.mpg', '.wmv', '.flv', '.mpeg', '.mpegps')
+MIN_VIDEO_SECONDS = 6
+MAX_VIDEO_SECONDS = 240
+MAX_ADDITIONAL_IMAGES = 10
+MAX_VIDEO_LINKS = 10
+
+
+def _media_dedupe_key(url):
+    """Normalise a Cloudinary URL so v1 vs v173... of the same file dedupes."""
+    import re
+    base = url.split('?', 1)[0].split('#', 1)[0]
+    return re.sub(r'/v\d+/', '/', base)
+
+
+def _image_url_from_asset(asset):
+    variants = getattr(asset, 'variants', None) or {}
+    url = variants.get('original')
+    if not url and getattr(asset, 'storage_key', None):
+        from medialib import storage as media_storage
+        url = media_storage.build_variants(asset.storage_key).get('original')
+    return _absolute(url)
+
+
+def _video_url_from_asset(asset):
+    """Direct, Google-crawlable .mp4 URL matching Merchant Center video_link spec."""
+    duration = getattr(asset, 'duration', None)
+    if duration is not None and (duration < MIN_VIDEO_SECONDS or duration > MAX_VIDEO_SECONDS):
+        return None
+    variants = getattr(asset, 'variants', None) or {}
+    url = variants.get('mp4') or variants.get('original')
+    if not url and getattr(asset, 'storage_key', None):
+        from medialib import storage as media_storage
+        url = media_storage.video_url(asset.storage_key, fmt='mp4')
+    url = _absolute(url)
+    if not url:
+        return None
+    base, sep, query = url.partition('?')
+    if not base.lower().endswith(_VIDEO_EXTENSIONS):
+        url = f'{base}.mp4{sep}{query}'
+    return url
+
+
+def _load_attachments(attachable_type, attachable_ids):
+    ids = [i for i in attachable_ids if i is not None]
+    if not ids:
+        return []
+    from medialib.models import MediaAttachment
+    return list(
+        MediaAttachment.objects
+        .filter(
+            attachable_type=attachable_type,
+            attachable_id__in=ids,
+            media__deleted_at__isnull=True,
+        )
+        .select_related('media')
+        .order_by('sort_order', 'id')
+    )
+
+
+def _product_media(product, variation=None):
+    """
+    Collect deduplicated (images, videos) for Google Merchant Center.
+
+    Previously build_payload() only read product.image and legacy
+    product.gallery_images — missing:
+      1. Variant photos (variation.image, variation.gallery_images)
+      2. Shared colour photos (product.color_images)
+      3. Media Library photos & uploaded videos (MediaAttachment)
+    """
+    images, img_seen = [], set()
+    videos, vid_seen = [], set()
+
+    def add_image(url):
+        u = _absolute(url)
+        if not u:
+            return
+        key = _media_dedupe_key(u)
+        if key not in img_seen:
+            img_seen.add(key)
+            images.append(u)
+
+    def add_video(url):
+        u = _absolute(url)
+        if not u:
+            return
+        key = _media_dedupe_key(u)
+        if key not in vid_seen:
+            vid_seen.add(key)
+            videos.append(u)
+
+    def ingest_attachment(att):
+        asset = att.media
+        if getattr(asset, 'media_type', 'image') == 'video':
+            add_video(_video_url_from_asset(asset))
+        else:
+            add_image(_image_url_from_asset(asset))
+
+    # 1. Cover + product-level gallery (legacy + Media Library, including videos)
+    add_image(_image_url(product.image))
+    for g in product.gallery_images.all():
+        add_image(_image_url(g.image))
+    for att in _load_attachments('product', [product.pk]):
+        ingest_attachment(att)
+
+    # 2. Representative variation photos & videos (plus matching shared colour images)
+    variations = list(product.variations.all())
+    if variation is not None:
+        add_image(_image_url(variation.image))
+        for g in variation.gallery_images.all():
+            add_image(_image_url(g.image))
+        for att in _load_attachments('variation', [variation.pk]):
+            ingest_attachment(att)
+
+        if variation.color_palette_id:
+            for cg in product.color_images.filter(color_id=variation.color_palette_id):
+                add_image(_image_url(cg.image))
+
+    # 3. Remaining variations/colour images so listings use up to Google's 11-image max
+    if len(images) < 1 + MAX_ADDITIONAL_IMAGES or len(videos) < MAX_VIDEO_LINKS:
+        other_vars = [v for v in variations if variation is None or v.pk != variation.pk]
+        for v in other_vars:
+            add_image(_image_url(v.image))
+            for g in v.gallery_images.all():
+                add_image(_image_url(g.image))
+        for att in _load_attachments('variation', [v.pk for v in other_vars]):
+            ingest_attachment(att)
+        for cg in product.color_images.all():
+            add_image(_image_url(cg.image))
+
+    return images[:1 + MAX_ADDITIONAL_IMAGES], videos[:MAX_VIDEO_LINKS]
+
+
 def _representative_variation(product):
     """
     The variation whose price and attributes represent the product.
@@ -490,9 +622,8 @@ def readiness(product):
                 _fix('variants', 'stock_quantity', target),
             ))
 
-    images = [_image_url(product.image)]
-    images += [_image_url(g.image) for g in product.gallery_images.all()]
-    if not [u for u in images if u]:
+    images, _videos = _product_media(product, variation)
+    if not images:
         checks.append(_check(
             'blocker', 'image', 'Add an image',
             'Google requires at least one image and will not accept the '
@@ -577,9 +708,7 @@ def build_payload(product):
 
     in_stock = any(v.sellable for v in product.variations.all())
 
-    images = [_image_url(product.image)]
-    images += [_image_url(g.image) for g in product.gallery_images.all()]
-    images = [u for u in images if u]
+    images, videos = _product_media(product, variation)
     if not images:
         raise ValueError('Product has no images. Google requires at least one.')
 
@@ -596,9 +725,11 @@ def build_payload(product):
         'ageGroup': _setting('MERCHANT_DEFAULT_AGE_GROUP', 'ADULT'),
     }
 
-    # Google allows at most 10 additional images.
+    # Google allows at most 10 additional images and 10 video links.
     if len(images) > 1:
-        attributes['additionalImageLinks'] = images[1:11]
+        attributes['additionalImageLinks'] = images[1:1 + MAX_ADDITIONAL_IMAGES]
+    if videos:
+        attributes['videoLinks'] = videos[:MAX_VIDEO_LINKS]
 
     if sale_price:
         attributes['salePrice'] = _money(sale_price)

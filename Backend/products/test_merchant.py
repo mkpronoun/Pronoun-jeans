@@ -183,6 +183,67 @@ class MerchantPayloadTests(TestCase):
         with self.assertRaises(ValueError):
             self.payload()
 
+    @override_settings(**MERCHANT_ON)
+    def test_variant_colour_and_library_images_fill_additional_image_links(self):
+        from medialib.models import MediaAsset, MediaAttachment
+        from products.models import ProductColorImage, VariationImage
+
+        # Two variation gallery photos + one shared colour photo + one Media Library photo
+        VariationImage.objects.create(variation=self.variation, image='variations/gallery/v1.jpg')
+        VariationImage.objects.create(variation=self.variation, image='variations/gallery/v2.jpg')
+        ProductColorImage.objects.create(product=self.product, color=self.colour, image='products/colors/c1.jpg')
+        asset = MediaAsset.objects.create(
+            storage_key='media_library/lib1',
+            media_type='image',
+            file_hash='a' * 64,
+            variants={'original': 'https://res.cloudinary.com/demo/image/upload/v1/media/media_library/lib1'},
+        )
+        # Duplicate of cover (different Cloudinary version segment) must be deduped.
+        dup_cover = MediaAsset.objects.create(
+            storage_key='products/1891.jpg',
+            media_type='image',
+            file_hash='b' * 64,
+            variants={'original': 'https://www.pronounjeans.com/media/products/1891.jpg'},
+        )
+        MediaAttachment.objects.create(media=dup_cover, attachable_type='product', attachable_id=self.product.pk, role='primary', sort_order=0)
+        MediaAttachment.objects.create(media=asset, attachable_type='product', attachable_id=self.product.pk, role='gallery', sort_order=1)
+
+        attrs = self.payload()['productAttributes']
+        additional = attrs['additionalImageLinks']
+        self.assertTrue(any('lib1' in u for u in additional))
+        self.assertTrue(any('v1.jpg' in u for u in additional))
+        self.assertTrue(any('v2.jpg' in u for u in additional))
+        self.assertTrue(any('c1.jpg' in u for u in additional))
+        self.assertEqual(len(additional), len(set(additional)))
+        self.assertLessEqual(len(additional), 10)
+
+    @override_settings(**MERCHANT_ON)
+    def test_product_video_is_sent_as_mp4_video_links(self):
+        from medialib.models import MediaAsset, MediaAttachment
+
+        valid_clip = MediaAsset.objects.create(
+            storage_key='media_library/clip1',
+            media_type='video',
+            file_hash='c' * 64,
+            duration=30.0,
+            variants={'mp4': 'https://res.cloudinary.com/demo/video/upload/f_mp4,q_auto/v1/media/media_library/clip1'},
+        )
+        too_short = MediaAsset.objects.create(
+            storage_key='media_library/clip_short',
+            media_type='video',
+            file_hash='d' * 64,
+            duration=3.0,
+            variants={'mp4': 'https://res.cloudinary.com/demo/video/upload/f_mp4,q_auto/v1/media/media_library/clip_short'},
+        )
+        MediaAttachment.objects.create(media=valid_clip, attachable_type='product', attachable_id=self.product.pk, role='gallery', sort_order=1, pinned=True)
+        MediaAttachment.objects.create(media=too_short, attachable_type='product', attachable_id=self.product.pk, role='gallery', sort_order=2, pinned=True)
+
+        attrs = self.payload()['productAttributes']
+        self.assertEqual(
+            attrs['videoLinks'],
+            ['https://res.cloudinary.com/demo/video/upload/f_mp4,q_auto/v1/media/media_library/clip1.mp4'],
+        )
+
 
 class MerchantOfferIdTests(TestCase):
     """
