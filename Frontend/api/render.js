@@ -585,18 +585,52 @@ const PAGES = {
   ...Object.fromEntries(LEGAL_SLUGS.map((slug) => [slug, () => legalPageRender(slug)])),
 };
 
+// Bounded per-instance cache of the last known good SSR HTML so a transient
+// Render cold start, timeout, 429, or 5xx serves the real indexed page instead
+// of a degraded shell or false not-found/noindex.
+const MAX_FALLBACK_CACHE = 200;
+const RETRY_AFTER_SECONDS = 120;
+const lastGoodHtml = new Map();
+
+function rememberGoodHtml(key, html) {
+  if (lastGoodHtml.has(key)) lastGoodHtml.delete(key);
+  lastGoodHtml.set(key, html);
+  if (lastGoodHtml.size > MAX_FALLBACK_CACHE) {
+    const oldest = lastGoodHtml.keys().next().value;
+    lastGoodHtml.delete(oldest);
+  }
+}
+
+export function __resetRenderFallbackCache() {
+  lastGoodHtml.clear();
+}
+
+function unavailableCanonical(page, slug) {
+  if (page === 'home') return absoluteUrl('/');
+  if (page === 'catalog') return absoluteUrl('/catalog');
+  if (page === 'offers') return absoluteUrl('/offers');
+  if (page === 'product' && slug) return absoluteUrl(`/product/${slug}`);
+  if (page === 'offer' && slug) return absoluteUrl(`/offers/${slug}`);
+  if (page === 'category' && slug) return absoluteUrl(`/catalog/${slug}`);
+  return absoluteUrl(`/${page}`);
+}
+
 export default async function handler(req, res) {
   const proto = req.headers['x-forwarded-proto'] || 'https';
   const host = req.headers['x-forwarded-host'] || req.headers.host;
   const origin = `${proto}://${host}`;
   const { page = 'home', slug = '' } = req.query ?? {};
+  const cacheKey = `${page}:${slug}`;
 
   let shell;
   try {
     shell = await getShell(origin);
   } catch (err) {
     console.error('[render] no shell:', err);
-    return res.status(500).send('Temporarily unavailable');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Retry-After', String(RETRY_AFTER_SECONDS));
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(503).send('Temporarily unavailable');
   }
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -606,16 +640,39 @@ export default async function handler(req, res) {
   try {
     result = render ? await render(String(slug)) : null;
   } catch (err) {
-    // The API is down or slow: serve the plain SPA shell, which still works
-    // for people, and do not let the edge cache the degraded copy.
+    // The backend timed out, throttled (429), or returned 5xx. Never emit
+    // noindex or 404: serve the last cached good copy when available, or a
+    // clean HTTP 503 with Retry-After so crawlers keep the indexed page.
     console.error(`[render] ${page}/${slug} failed:`, err);
+    const stale = lastGoodHtml.get(cacheKey);
+    if (stale) {
+      res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=30, stale-while-revalidate=86400');
+      res.setHeader('X-Render-Fallback', 'stale-cache');
+      return res.status(200).send(stale);
+    }
+    const unavailableHtml = assemble(shell, {
+      head: `${headTags({
+        title: withBrandSuffix('Temporarily unavailable'),
+        description: clampDescription(SITE_DESCRIPTION),
+        canonical: unavailableCanonical(String(page), String(slug)),
+        noindex: false,
+      })}
+    ${SSR_STYLE}`,
+      body: `<div class="ssr-unavailable">
+  <h1>Temporarily unavailable</h1>
+  <p>Our catalogue server is waking up. Please try again in a moment.</p>
+  <p><a href="">Try again</a> · <a href="/catalog">Browse the catalogue</a></p>
+</div>`,
+    });
+    res.setHeader('Retry-After', String(RETRY_AFTER_SECONDS));
     res.setHeader('Cache-Control', 'no-store');
-    return res.status(200).send(shell);
+    res.setHeader('X-Render-Fallback', 'backend-unavailable');
+    return res.status(503).send(unavailableHtml);
   }
 
   if (!result) {
-    // Unknown category or product slug: a real 404 status (not a soft 404),
-    // with the SPA still booting so the visitor sees the NotFound page.
+    // Unknown category, offer, or product slug confirmed by a real HTTP 404
+    // from the backend: return a real 404 with noindex (never on timeout/5xx).
     const html = assemble(shell, {
       head: headTags({
         title: withBrandSuffix('Page not found'),
@@ -638,6 +695,7 @@ export default async function handler(req, res) {
     body: result.body,
     data: result.data,
   });
+  rememberGoodHtml(cacheKey, html);
   // One hour fresh at the edge, then served stale while it refreshes —
   // crawlers and visitors avoid waiting on a cold Render instance or 429.
   res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400');

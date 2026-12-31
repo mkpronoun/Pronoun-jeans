@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, BadgePercent, Clock, Loader, Package, Tag, Copy, Check,
+  AlertCircle, ArrowLeft, BadgePercent, Clock, Loader, Package, Tag, Copy, Check,
 } from 'lucide-react';
 import api from '../api/axios';
 import { useAuthStore } from '../store/useAuthStore';
@@ -95,7 +95,7 @@ const OfferDetail = () => {
     );
   }
 
-  if (missing || !offer) {
+  if (missing) {
     return (
       <div className="p-10 bg-gray-50 dark:bg-zinc-950 min-h-[60vh]">
         <Seo title="Offer not found" description={SITE_DESCRIPTION} canonical={`/offers/${slug}`} noindex />
@@ -106,6 +106,23 @@ const OfferDetail = () => {
           <Link to="/offers" className="mt-6 inline-flex items-center gap-2 bg-accent text-white font-bold px-6 py-3 rounded-full text-sm">
             See what is running now
           </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (!offer) {
+    return (
+      <div className="p-10 bg-gray-50 dark:bg-zinc-950 min-h-[60vh]">
+        <Seo title="Temporarily unavailable" description={SITE_DESCRIPTION} canonical={`/offers/${slug}`} />
+        <div className="max-w-xl mx-auto text-center py-20">
+          <AlertCircle className="text-amber-500 w-14 h-14 mx-auto mb-4" />
+          <h1 className="text-gray-900 dark:text-zinc-100 text-2xl font-black mb-2">Temporarily unavailable</h1>
+          <p className="text-gray-500 dark:text-zinc-400">Our catalogue server is waking up. Please try again in a moment.</p>
+          <button type="button" onClick={load}
+            className="mt-6 inline-flex items-center gap-2 bg-accent text-white font-bold px-6 py-3 rounded-full text-sm">
+            Try again
+          </button>
         </div>
       </div>
     );

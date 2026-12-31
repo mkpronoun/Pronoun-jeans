@@ -221,6 +221,8 @@ const ProductDetail = () => {
 
   const [product, setProduct]       = useState(null);
   const [loading, setLoading]       = useState(true);
+  const [notFound, setNotFound]     = useState(false);
+  const [loadError, setLoadError]   = useState(false);
   const [quantities, setQuantities] = useState({});
   const [error, setError]           = useState('');
   const [showToast, setShowToast]   = useState(false);
@@ -233,16 +235,35 @@ const ProductDetail = () => {
   const [activeVideo, setActiveVideo] = useState(null);
   const [activeColor, setActiveColor] = useState(null);
 
-  useEffect(() => {
+  const loadProduct = useCallback(() => {
+    setLoading(true);
+    setNotFound(false);
+    setLoadError(false);
     api.get(`products/catalog/${slug}/`)
       .then(res => {
         setProduct(res.data);
         setMainImage(res.data.image);
         trackProductView(res.data);
       })
-      .catch(console.error)
+      .catch(err => {
+        console.error(err);
+        // Only a confirmed HTTP 404 means the product does not exist; timeouts,
+        // 429s, network errors, and 5xx responses are transient and must never
+        // emit noindex.
+        if (err?.response?.status === 404) {
+          setProduct(null);
+          setNotFound(true);
+        } else {
+          setLoadError(true);
+        }
+      })
       .finally(() => setLoading(false));
   }, [slug]);
+
+  useEffect(() => {
+    setProduct(null);
+    loadProduct();
+  }, [loadProduct]);
 
   usePrerenderReady(!loading);
 
@@ -412,7 +433,7 @@ const ProductDetail = () => {
       <Loader className="animate-spin text-accent w-10 h-10" />
     </div>
   );
-  if (!product) return (
+  if (notFound) return (
     <div className="flex items-center justify-center min-h-screen bg-gray-50 dark:bg-zinc-950">
       <Seo
         title="Product Not Found"
@@ -421,6 +442,24 @@ const ProductDetail = () => {
         noindex
       />
       <p className="text-gray-500 dark:text-zinc-400">Product not found.</p>
+    </div>
+  );
+  if (loadError || !product) return (
+    <div className="flex flex-col items-center justify-center gap-4 min-h-screen px-4 text-center bg-gray-50 dark:bg-zinc-950">
+      <Seo
+        title="Temporarily unavailable"
+        description={CATALOG_DESCRIPTION}
+        canonical={`/product/${slug}`}
+      />
+      <AlertCircle className="text-amber-500 w-10 h-10" />
+      <p className="text-gray-700 dark:text-zinc-200 font-semibold">Temporarily unavailable</p>
+      <p className="text-gray-500 dark:text-zinc-400 text-sm max-w-md">
+        Our catalogue server is waking up. Please try again in a moment.
+      </p>
+      <button type="button" onClick={loadProduct}
+        className="px-5 py-2.5 rounded-full bg-accent text-white text-sm font-bold hover:brightness-110 transition">
+        Try again
+      </button>
     </div>
   );
 
