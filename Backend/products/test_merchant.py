@@ -98,12 +98,16 @@ class MerchantPayloadTests(TestCase):
         self.assertNotIn('salePrice', self.payload()['productAttributes'])
 
     @override_settings(**MERCHANT_ON)
-    def test_the_landing_page_is_the_homepage(self):
-        """
-        Deliberate. Product pages carry no price, because wholesale rates are
-        gated, so a crawler reaching one would find nothing matching the feed.
-        Pointing at real product URLs needs public prices there first.
-        """
+    def test_the_landing_page_is_the_product_page(self):
+        self.assertEqual(
+            self.payload()['productAttributes']['link'],
+            'https://www.pronounjeans.com/product/d-no-1891-mens-linen-cargo-pant',
+        )
+
+    @override_settings(**MERCHANT_ON)
+    def test_a_product_without_a_slug_falls_back_to_the_homepage(self):
+        self.product.slug = ''
+        self.product.save(update_fields=['slug'])
         self.assertEqual(
             self.payload()['productAttributes']['link'],
             'https://www.pronounjeans.com/',

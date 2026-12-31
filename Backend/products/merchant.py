@@ -17,16 +17,12 @@ three products from that era; it is dead and this does not use it. The current
 surface is merchantapi.googleapis.com, which keys a listing on
 (contentLanguage, feedLabel, offerId) and upserts on insert.
 
-**The landing page is the homepage, deliberately.** Every hand-built listing
-points at https://www.pronounjeans.com/ rather than the product's own page,
-and that is what makes the listings approvable: wholesale prices are gated
-behind B2B verification (products.serializers), so a product page carries no
-price, and a crawler that found one would see a feed price with nothing to
-match it against. Pointing at the homepage means Google never crawls a
-contradicting page. It is also against Merchant Center's landing-page rules,
-which is a risk the client has accepted to keep the listings as they are.
-MERCHANT_LANDING_URL exists so this can be switched to real product URLs
-later without touching code.
+**The landing page points to each product's own `/product/<slug>` URL.**
+MERCHANT_LANDING_URL (or INDEXNOW_SITE_URL) supplies the base origin, and
+build_payload() appends `/product/<slug>` so shoppers land directly on that
+product (falling back to the homepage only if slug is blank). Note: because
+wholesale prices are gated behind B2B verification, Google's crawler may flag
+missing/mismatched price on `/product/<slug>` unless public MRP is also shown.
 
 Nothing happens unless MERCHANT_ACCOUNT_ID, MERCHANT_DATA_SOURCE_ID and
 MERCHANT_SERVICE_ACCOUNT_JSON are all set, so local development, tests and
@@ -693,6 +689,20 @@ def _name_gender(product):
     return None
 
 
+def _product_link(product):
+    """Build each product's canonical /product/<slug> URL for Merchant Center."""
+    base = (
+        _setting('MERCHANT_LANDING_URL', '')
+        or _setting('INDEXNOW_SITE_URL', 'https://www.pronounjeans.com')
+    ).rstrip('/')
+    slug = (getattr(product, 'slug', '') or '').strip().strip('/')
+    if slug:
+        if '/product/' in base:
+            return base
+        return f'{base}/product/{slug}'
+    return f'{base}/'
+
+
 def build_payload(product):
     """The ProductInput body for this product, or None if it cannot be listed."""
     variation = _representative_variation(product)
@@ -715,7 +725,7 @@ def build_payload(product):
     attributes = {
         'title': product.name[:150],
         'description': _description(product)[:5000],
-        'link': _setting('MERCHANT_LANDING_URL', 'https://www.pronounjeans.com/'),
+        'link': _product_link(product),
         'imageLink': images[0],
         'availability': 'IN_STOCK' if in_stock else 'OUT_OF_STOCK',
         'condition': 'NEW',
