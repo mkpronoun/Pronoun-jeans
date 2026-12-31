@@ -671,19 +671,42 @@ export default async function handler(req, res) {
   }
 
   if (!result) {
-    // Unknown category, offer, or product slug confirmed by a real HTTP 404
-    // from the backend: return a real 404 with noindex (never on timeout/5xx).
+    // Unknown URL or a category/offer/product slug confirmed by a real HTTP 404
+    // from the backend: return a real HTTP 404 with noindex and branded
+    // PRO-NOUN copy/CTAs (React replaces #root with Navbar + NotFound + Footer).
+    const rawPath = req.query?.path ? String(req.query.path) : '';
+    const missedPath = page === 'notfound'
+      ? (rawPath ? (rawPath.startsWith('/') ? rawPath : `/${rawPath}`) : '/')
+      : page === 'product' ? `/product/${slug}`
+        : page === 'offer' ? `/offers/${slug}`
+          : `/catalog/${slug}`;
+    const waUrl = esc(waHref(BUSINESS.whatsapp, WHATSAPP_ENQUIRY));
     const html = assemble(shell, {
-      head: headTags({
-        title: withBrandSuffix('Page not found'),
-        description: clampDescription(SITE_DESCRIPTION),
-        canonical: absoluteUrl(
-          page === 'product' ? `/product/${slug}`
-            : page === 'offer' ? `/offers/${slug}`
-              : `/catalog/${slug}`),
+      head: `${headTags({
+        title: withBrandSuffix('Page Not Found'),
+        description: clampDescription(
+          'Ye page nahi mila. Browse the Pronoun Jeans wholesale catalogue of men\'s cargo pants, trousers, shorts and boxers, or contact our team on WhatsApp.',
+        ),
+        canonical: absoluteUrl(missedPath),
         noindex: true,
-      }),
-      body: '<h1>Page not found</h1><p><a href="/catalog">Browse the catalogue</a></p>',
+      })}
+    ${SSR_STYLE}`,
+      body: `<header>
+  <nav aria-label="Primary"><a href="/"><strong>PRO-NOUN®</strong></a> <a href="/catalog">Wholesale Catalogue</a> <a href="/about">About</a> <a href="/contact">Contact</a></nav>
+</header>
+<div class="ssr-404">
+  <p><strong>404 · PRO-NOUN®</strong></p>
+  <h1>Ye page nahi mila</h1>
+  <p>Yeh link galat hai ya page move ho chuka hai. Hamara wholesale catalogue dekhein ya seedha team se contact karein.</p>
+  <p>
+    <a href="/catalog">Wholesale Catalogue</a> ·
+    <a href="/contact">Contact</a> ·
+    <a href="${waUrl}" rel="noopener noreferrer">WhatsApp</a>
+  </p>
+</div>
+<footer>
+  <p>${esc(BUSINESS.displayName)} · <a href="/catalog">Wholesale Catalogue</a> · <a href="/contact">Contact</a></p>
+</footer>`,
     });
     res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=60');
     return res.status(404).send(html);

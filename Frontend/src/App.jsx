@@ -159,6 +159,9 @@ function App() {
                     navigation never reaches the CDN, so redirect here too. */}
                 <Route path="/privacy"                element={<Navigate to="/privacy-policy" replace />} />
                 <Route path="/refund"                 element={<Navigate to="/refund-policy" replace />} />
+                <Route path="/register"               element={<Navigate to="/contact" replace />} />
+                <Route path="/signup"                 element={<Navigate to="/contact" replace />} />
+                <Route path="/partner"                element={<Navigate to="/contact" replace />} />
                 <Route path="/login"                                    element={<Login />} />
                 <Route path="/reset-password/:uid/:token"            element={<ResetPassword />} />
                 <Route path="/catalog"                element={<Catalog />} />

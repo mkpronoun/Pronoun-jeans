@@ -149,43 +149,18 @@
       "permanent": true
     },
     {
-      "source": "/wp-admin",
-      "destination": "/",
+      "source": "/register",
+      "destination": "/contact",
       "permanent": true
     },
     {
-      "source": "/wp-admin/:path*",
-      "destination": "/",
+      "source": "/signup",
+      "destination": "/contact",
       "permanent": true
     },
     {
-      "source": "/wp-login.php",
-      "destination": "/",
-      "permanent": true
-    },
-    {
-      "source": "/wp-content/:path*",
-      "destination": "/",
-      "permanent": true
-    },
-    {
-      "source": "/wp-includes/:path*",
-      "destination": "/",
-      "permanent": true
-    },
-    {
-      "source": "/xmlrpc.php",
-      "destination": "/",
-      "permanent": true
-    },
-    {
-      "source": "/feed",
-      "destination": "/",
-      "permanent": true
-    },
-    {
-      "source": "/comments/feed",
-      "destination": "/",
+      "source": "/partner",
+      "destination": "/contact",
       "permanent": true
     },
     {
@@ -295,6 +270,10 @@
     {
       "source": "/product/:path*",
       "destination": "/app"
+    },
+    {
+      "source": "/((?!api/|assets/|app(?:\\.html)?$).*)",
+      "destination": "/api/render?page=notfound&path=/$1"
     }
   ],
   "headers": [

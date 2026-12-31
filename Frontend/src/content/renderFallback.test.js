@@ -120,6 +120,39 @@ test('confirmed backend 404 still returns HTTP 404 with noindex', async () => {
     );
     assert.equal(res.statusCode, 404);
     assert.match(res.body, /<meta name="robots" content="noindex, nofollow"/i);
+    assert.match(res.body, /Ye page nahi mila/);
+    assert.match(res.body, /href="\/catalog"/);
+    assert.match(res.body, /href="\/contact"/);
+    assert.match(res.body, /https:\/\/wa\.me\//);
+  } finally {
+    restore();
+  }
+});
+
+test('unknown catch-all URL returns branded 404 with header/footer and noindex without calling backend', async () => {
+  __resetRenderFallbackCache();
+  let backendCalled = false;
+  const restore = mockFetch(async () => {
+    backendCalled = true;
+    return new Response('Should not be called', { status: 500 });
+  });
+  try {
+    const res = makeRes();
+    await renderHandler(
+      { headers: { host: 'www.pronounjeans.com' }, query: { page: 'notfound', path: '/some-wrong-page-xyz' } },
+      res,
+    );
+    assert.equal(backendCalled, false);
+    assert.equal(res.statusCode, 404);
+    assert.match(res.body, /<meta name="robots" content="noindex, nofollow"/i);
+    assert.match(res.body, /Ye page nahi mila/);
+    assert.match(res.body, /PRO-NOUN/);
+    assert.match(res.body, /Wholesale Catalogue/);
+    assert.match(res.body, /href="\/catalog"/);
+    assert.match(res.body, /href="\/contact"/);
+    assert.match(res.body, /https:\/\/wa\.me\//);
+    assert.match(res.body, /<header>/);
+    assert.match(res.body, /<footer>/);
   } finally {
     restore();
   }
