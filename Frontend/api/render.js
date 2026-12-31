@@ -24,6 +24,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   SITE_URL, absoluteUrl, apiGet, escapeHtml as esc, listCategories, listProducts,
@@ -73,26 +74,44 @@ const NETWORK_SHELL_TTL_MS = 60_000;
 let shellPromise = null;
 let shellExpires = 0;
 
-async function loadShell(origin) {
+const RENDER_DIR = path.dirname(fileURLToPath(import.meta.url));
+
+function previewAuthHeaders(cookieHeader) {
+  const headers = {};
+  const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+  if (bypass) headers['x-vercel-protection-bypass'] = bypass;
+  if (cookieHeader && typeof cookieHeader === 'string') {
+    const match = cookieHeader.match(/(?:^|;\s*)(_vercel_jwt=[^;]+)/);
+    if (match) headers.cookie = match[1];
+  }
+  return headers;
+}
+
+async function loadShell(origin, cookieHeader) {
   const candidates = [
+    path.join(RENDER_DIR, '..', 'dist', 'app.html'),
     path.join(process.cwd(), 'dist', 'app.html'),
+    path.join(process.cwd(), 'Frontend', 'dist', 'app.html'),
     path.join(process.cwd(), 'app.html'),
   ];
   for (const file of candidates) {
     // Local: this deployment's own shell, so it can be kept indefinitely.
     try { return { html: await fs.readFile(file, 'utf8'), ttl: Infinity }; } catch { /* try the next */ }
   }
-  // Preview deployments sit behind Vercel Authentication; the automation
-  // bypass secret (when configured) lets the function read its own shell.
-  const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
-  // `/app` (cleanUrls form of app.html). In production read it from the
-  // public domain: the forwarded host there can be the *.vercel.app
-  // deployment URL, which sits behind Vercel Authentication and answers with
-  // a login page instead of the shell.
-  const base = process.env.VERCEL_ENV === 'production' ? SITE_URL : origin;
+  // Preview deployments sit behind Vercel Authentication; forward the
+  // automation bypass secret (when configured) or the caller's _vercel_jwt
+  // cookie (when hitting the preview origin) so the function can read its
+  // own shell. Never forward cookies to any other host.
+  const isProd = process.env.VERCEL_ENV === 'production';
+  const base = isProd ? SITE_URL : origin;
+  const headers = isProd
+    ? (process.env.VERCEL_AUTOMATION_BYPASS_SECRET
+      ? { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET }
+      : {})
+    : previewAuthHeaders(cookieHeader);
   const res = await fetch(`${base}/app`, {
     redirect: 'follow',
-    headers: bypass ? { 'x-vercel-protection-bypass': bypass } : {},
+    headers,
   });
   if (!res.ok) throw new Error(`shell fetch → ${res.status}`);
   const html = await res.text();
@@ -100,12 +119,12 @@ async function loadShell(origin) {
   return { html, ttl: NETWORK_SHELL_TTL_MS };
 }
 
-function getShell(origin) {
+function getShell(origin, cookieHeader) {
   if (!shellPromise || Date.now() >= shellExpires) {
     // Set provisionally before awaiting, so concurrent requests on a cold
     // instance share one load instead of starting a fetch each.
     shellExpires = Date.now() + NETWORK_SHELL_TTL_MS;
-    shellPromise = loadShell(origin)
+    shellPromise = loadShell(origin, cookieHeader)
       .then(({ html, ttl }) => {
         shellExpires = ttl === Infinity ? Infinity : Date.now() + ttl;
         return html;
@@ -624,7 +643,7 @@ export default async function handler(req, res) {
 
   let shell;
   try {
-    shell = await getShell(origin);
+    shell = await getShell(origin, req.headers?.cookie);
   } catch (err) {
     console.error('[render] no shell:', err);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
